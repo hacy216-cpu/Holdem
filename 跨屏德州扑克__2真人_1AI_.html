@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>德州扑克 · 2真人+1AI 跨屏联机</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS CDN -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #071912;
+      color: #f8fafc;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      min-height: 100dvh;
+    }
+    /* 深绿丝绒牌桌质感 */
+    .poker-felt {
+      background:
+        radial-gradient(circle at 50% 42%, rgba(22, 101, 68, 0.95) 0%, rgba(12, 62, 41, 0.98) 58%, rgba(6, 32, 21, 1) 100%);
+      box-shadow:
+        inset 0 0 60px rgba(0, 0, 0, 0.55),
+        inset 0 2px 12px rgba(255, 255, 255, 0.08);
+    }
+    .table-rail {
+      background: linear-gradient(145deg, #3b281c 0%, #1d120c 50%, #312015 100%);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.15);
+    }
+    /* 扑克牌样式 */
+    .playing-card {
+      background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+      border-radius: 0.5rem;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+      border: 1px solid #cbd5e1;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .playing-card.highlight {
+      border: 2px solid #f59e0b;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.75), 0 4px 12px rgba(0, 0, 0, 0.35);
+      transform: translateY(-4px);
+    }
+    .card-back {
+      background:
+        repeating-linear-gradient(
+          45deg,
+          #7f1d1d,
+          #7f1d1d 6px,
+          #991b1b 6px,
+          #991b1b 12px
+        );
+      border: 2px solid #f8fafc;
+      border-radius: 0.5rem;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+    }
+    /* 轮到自己行动的呼吸光环 */
+    @keyframes pulseTurn {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.75); }
+      50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); }
+    }
+    .active-turn-ring {
+      animation: pulseTurn 1.8s infinite;
+      border-color: #fbbf24 !important;
+    }
+    /* 滑块美化 */
+    input[type="range"].poker-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+    }
+    input[type="range"].poker-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+    /* 轻提示动画 */
+    @keyframes fadeSlideDown {
+      0% { opacity: 0; transform: translate(-50%, -12px); }
+      15% { opacity: 1; transform: translate(-50%, 0); }
+      85% { opacity: 1; transform: translate(-50%, 0); }
+      100% { opacity: 0; transform: translate(-50%, -10px); }
+    }
+    .toast-anim {
+      animation: fadeSlideDown 2.6s ease forwards;
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-[100dvh] bg-[#06150f] text-slate-100">
+
+  <!-- 全局轻提示 Toast（替代 alert） -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
+
+  <!-- 首页：极简联机大厅 -->
+  <div id="lobby-screen" class="flex-1 flex flex-col items-center justify-center px-5 py-8 poker-felt">
+    <div class="w-full max-w-md space-y-6">
+      <!-- 标题区 -->
+      <div class="text-center space-y-2">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-950/80 border border-amber-400/40 shadow-lg mb-1">
+          <span class="text-3xl">♠️</span>
+        </div>
+        <h1 class="text-3xl font-extrabold tracking-tight text-amber-300">德州扑克</h1>
+        <p class="text-sm text-emerald-100/80">2 真人跨屏联机 + 1 智能 AI · 手机局域网直连</p>
+      </div>
+
+      <!-- 昵称输入 -->
+      <div class="bg-black/30 backdrop-blur-sm border border-emerald-400/20 rounded-2xl p-4 space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-emerald-200/80 mb-1.5">你的昵称</label>
+          <input id="input-nickname" type="text" maxlength="10" placeholder="例如：阿明"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-400/30 text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400 text-sm" />
+        </div>
+
+        <!-- 主操作：创建房间 / 加入房间 -->
+        <div id="lobby-main-actions" class="space-y-3 pt-1">
+          <button id="btn-create-room" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-base shadow-lg active:scale-[0.98] transition">
+            创建房间（房主）
+          </button>
+
+          <button id="btn-show-join" class="w-full py-3.5 px-4 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 border border-emerald-400/40 text-white font-semibold text-base shadow active:scale-[0.98] transition">
+            加入房间（好友）
+          </button>
+
+          <button id="btn-demo-mode" class="w-full py-2.5 px-4 rounded-xl bg-black/35 hover:bg-black/50 border border-white/15 text-emerald-100/90 font-medium text-sm active:scale-[0.98] transition">
+            单机演示 / 测试（1台手机体验）
+          </button>
+        </div>
+
+        <!-- 加入房间表单 -->
+        <div id="lobby-join-panel" class="hidden space-y-3 pt-2 border-t border-emerald-400/20">
+          <label class="block text-xs font-medium text-emerald-200/80">输入房主提供的 5 位房间号</label>
+          <div class="flex gap-2">
+            <input id="input-room-code" type="text" maxlength="6" placeholder="如：83921"
+              class="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-950/80 border border-emerald-400/40 text-amber-300 font-mono font-bold text-lg tracking-widest uppercase text-center focus:outline-none focus:border-amber-400" />
+            <button id="btn-join-confirm" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm active:scale-[0.98] transition">
+              加入
+            </button>
+          </div>
+          <button id="btn-join-back" class="w-full py-2 text-xs text-emerald-200/70 hover:text-white">返回</button>
+        </div>
+
+        <!-- 房主等待面板 -->
+        <div id="lobby-host-panel" class="hidden space-y-4 pt-2 border-t border-emerald-400/20">
+          <div class="flex items-center justify-between bg-emerald-950/80 border border-amber-400/30 rounded-xl px-4 py-3">
+            <div>
+              <p class="text-[11px] text-emerald-200/75">房间号（发给好友输入）</p>
+              <p id="host-room-code" class="text-2xl font-mono font-extrabold tracking-widest text-amber-300">-----</p>
+            </div>
+            <button id="btn-copy-code" class="px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-semibold active:scale-95 transition">
+              复制
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between text-xs px-1">
+            <span class="flex items-center gap-2 text-emerald-100/90">
+              <span id="host-conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="host-conn-text">等待好友连接...</span>
+            </span>
+            <span class="text-emerald-200/60">2真人 + 1AI</span>
+          </div>
+
+          <!-- AI 风格选择 -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-medium text-emerald-200/80">AI 对手风格</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button data-ai-style="TAG" class="ai-style-btn py-2 px-1 rounded-xl border border-amber-400 bg-amber-500/20 text-amber-200 text-xs font-semibold">紧凶 TAG</button>
+              <button data-ai-style="LP" class="ai-style-btn py-2 px-1 rounded-xl border border-white/15 bg-black/30 text-emerald-100/80 text-xs font-semibold">松弱 LP</button>
+              <button data-ai-style="BAL" class="ai-style-btn py-2 px-1 rounded-xl border border-white/15 bg-black/30 text-emerald-100/80 text-xs font-semibold">均衡型</button>
+            </div>
+          </div>
+
+          <button id="btn-start-game" disabled class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 disabled:from-slate-600 disabled:to-slate-700 disabled:text-slate-300 text-slate-950 font-bold text-base shadow-lg active:scale-[0.98] transition">
+            等待好友加入后开始
+          </button>
+        </div>
+
+        <!-- 好友等待房主开局状态 -->
+        <div id="lobby-guest-waiting" class="hidden text-center py-3 space-y-2 border-t border-emerald-400/20">
+          <div class="inline-flex items-center gap-2 text-emerald-200 text-sm">
+            <span id="guest-conn-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="guest-conn-text">正在连接房主...</span>
+          </div>
+          <p class="text-xs text-emerald-200/60">连接成功后，等待房主点击【开始游戏】</p>
+        </div>
+      </div>
+
+      <p class="text-center text-[11px] text-emerald-200/50 leading-relaxed">
+        同一 Wi-Fi / 手机热点下，两台手机各自打开本页面即可联机。<br/>
+        发牌与隐私由房主端隔离，绝不发送对手未摊牌底牌。
+      </p>
+    </div>
+  </div>
+
+  <!-- 游戏主界面 -->
+  <div id="game-screen" class="hidden flex-1 flex flex-col justify-between min-h-[100dvh] bg-[#06150f] relative">
+
+    <!-- 顶部状态栏 -->
+    <header class="flex items-center justify-between px-3 py-2 bg-black/45 border-b border-white/10 text-xs z-20">
+      <div class="flex items-center gap-2">
+        <span id="net-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="net-status-label" class="text-emerald-100/90 font-medium">已连接</span>
+        <span id="game-room-badge" class="hidden sm:inline-block px-2 py-0.5 rounded bg-white/10 font-mono text-amber-300"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-toggle-hand-guide" class="px-2.5 py-1 rounded-lg bg-emerald-800/80 border border-emerald-400/30 text-emerald-100 font-medium active:scale-95">
+          牌型提示
+        </button>
+        <button id="btn-toggle-log" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-slate-200 font-medium active:scale-95">
+          日志
+        </button>
+        <button id="btn-reconnect" class="hidden px-2.5 py-1 rounded-lg bg-rose-600/80 text-white font-semibold active:scale-95">
+          重连
+        </button>
+      </div>
+    </header>
+
+    <!-- 牌桌区域 -->
+    <main class="flex-1 flex flex-col justify-between p-2 sm:p-3 max-w-lg w-full mx-auto relative">
+
+      <!-- 对手席位区（顶部左右并排：好友/对手 与 AI） -->
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <!-- 对手1（左上） -->
+        <div id="seat-opp-0" class="rounded-2xl bg-black/40 border border-white/15 p-2.5 flex flex-col gap-1.5 transition">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="seat-name text-xs font-bold truncate text-white">对手</span>
+              <span class="seat-role-badge hidden px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400 text-slate-950">D</span>
+            </div>
+            <span class="seat-action-tag text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-950/90 text-emerald-200 border border-emerald-500/30 whitespace-nowrap">等待</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <div class="seat-cards flex items-center gap-1 h-12"></div>
+            <div class="text-right">
+              <div class="text-[11px] text-amber-300 font-mono font-bold"><span class="seat-chips">1000</span></div>
+              <div class="text-[10px] text-emerald-200/70 font-mono">下注 <span class="seat-bet">0</span></div>
+            </div>
+          </div>
+          <div class="seat-hand-rank hidden text-[10px] font-semibold text-amber-300 truncate"></div>
+        </div>
+
+        <!-- 对手2（右上） -->
+        <div id="seat-opp-1" class="rounded-2xl bg-black/40 border border-white/15 p-2.5 flex flex-col gap-1.5 transition">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="seat-name text-xs font-bold truncate text-white">AI</span>
+              <span class="seat-role-badge hidden px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400 text-slate-950">D</span>
+            </div>
+            <span class="seat-action-tag text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-950/90 text-emerald-200 border border-emerald-500/30 whitespace-nowrap">等待</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <div class="seat-cards flex items-center gap-1 h-12"></div>
+            <div class="text-right">
+              <div class="text-[11px] text-amber-300 font-mono font-bold"><span class="seat-chips">1000</span></div>
+              <div class="text-[10px] text-emerald-200/70 font-mono">下注 <span class="seat-bet">0</span></div>
+            </div>
+          </div>
+          <div class="seat-hand-rank hidden text-[10px] font-semibold text-amber-300 truncate"></div>
+        </div>
+      </div>
+
+      <!-- 中央丝绒牌桌：底池 + 公共牌 + 阶段提示 -->
+      <div class="my-2 table-rail rounded-[2rem] p-2">
+        <div class="poker-felt rounded-[1.5rem] px-3 py-5 flex flex-col items-center justify-center gap-3 min-h-[195px]">
+          <div class="flex items-center gap-3">
+            <span id="stage-badge" class="px-2.5 py-0.5 rounded-full bg-black/45 border border-white/15 text-[11px] font-semibold text-emerald-100">翻牌前</span>
+            <div class="px-3 py-1 rounded-full bg-black/55 border border-amber-400/40 text-amber-300 font-mono font-bold text-sm shadow">
+              底池 <span id="pot-amount">0</span>
+            </div>
+          </div>
+
+          <!-- 5张公共牌 -->
+          <div id="community-cards" class="flex items-center justify-center gap-1.5 sm:gap-2 min-h-[76px]"></div>
+
+          <!-- 行动/结算提示条 -->
+          <div id="table-status-banner" class="text-center text-xs font-semibold text-amber-200 min-h-[20px] px-2">
+            准备发牌...
+          </div>
+
+          <!-- 结算/重置筹码按钮（仅房主或演示可见） -->
+          <div id="round-over-controls" class="hidden flex items-center gap-2 pt-1">
+            <button id="btn-next-hand" class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs shadow-lg active:scale-95">
+              下一局
+            </button>
+            <button id="btn-reset-chips" class="hidden px-4 py-2 rounded-xl bg-emerald-700 text-white font-semibold text-xs shadow active:scale-95">
+              重置筹码再战
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 自己席位区（放大底牌） -->
+      <div id="seat-me" class="rounded-2xl bg-black/45 border-2 border-white/15 p-3 flex items-center justify-between gap-3 transition mb-2">
+        <div class="flex items-center gap-2.5">
+          <!-- 放大自己底牌 -->
+          <div id="my-cards" class="flex items-center gap-1.5 min-h-[82px]"></div>
+        </div>
+        <div class="flex-1 text-right space-y-1 min-w-0">
+          <div class="flex items-center justify-end gap-1.5">
+            <span id="my-role-badge" class="hidden px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-400 text-slate-950">D</span>
+            <span id="my-name" class="text-sm font-bold text-white truncate">我</span>
+          </div>
+          <div class="text-base font-mono font-extrabold text-amber-300">🪙 <span id="my-chips">1000</span></div>
+          <div class="text-[11px] text-emerald-200/80 font-mono">本轮已下 <span id="my-bet">0</span></div>
+          <div id="my-hand-rank" class="text-xs font-bold text-emerald-300 truncate"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 底部固定操作栏 -->
+    <footer class="bg-black/80 backdrop-blur-md border-t border-white/10 px-3 pt-2.5 pb-4 z-20">
+      <div class="max-w-lg mx-auto space-y-2.5">
+        <!-- 加注控制行 -->
+        <div id="raise-panel" class="flex items-center gap-2">
+          <div class="flex gap-1 shrink-0">
+            <button id="btn-preset-half" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-semibold text-emerald-100 active:scale-95">1/2池</button>
+            <button id="btn-preset-pot" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-semibold text-emerald-100 active:scale-95">满池</button>
+            <button id="btn-preset-allin" class="px-2 py-1 rounded-lg bg-rose-900/70 border border-rose-400/40 text-[10px] font-semibold text-rose-200 active:scale-95">All-in</button>
+          </div>
+          <input id="raise-slider" type="range" min="20" max="1000" step="10" value="40" class="flex-1 poker-slider" />
+          <div id="raise-value-display" class="w-14 text-right font-mono font-bold text-amber-300 text-xs">40</div>
+        </div>
+
+        <!-- 主按钮行 -->
+        <div class="grid grid-cols-3 gap-2">
+          <button id="btn-fold" disabled class="py-3 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-sm shadow active:scale-95 transition">
+            弃牌 Fold
+          </button>
+          <button id="btn-call-check" disabled class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-sm shadow active:scale-95 transition">
+            过牌
+          </button>
+          <button id="btn-raise" disabled class="py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-sm shadow active:scale-95 transition">
+            加注
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- 牌型提示 / 速查表抽屉 -->
+    <div id="hand-guide-drawer" class="hidden fixed inset-x-0 bottom-0 z-40 bg-slate-950/95 border-t border-amber-400/30 rounded-t-3xl p-4 max-h-[65dvh] overflow-y-auto shadow-2xl">
+      <div class="max-w-lg mx-auto space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-amber-300">牌型大小速查（从大到小）</h3>
+          <button id="btn-close-hand-guide" class="px-2.5 py-1 rounded-lg bg-white/10 text-xs">关闭</button>
+        </div>
+        <div class="p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-400/30 text-xs">
+          当前最佳牌型：<span id="drawer-current-rank" class="font-bold text-amber-300">等待发牌</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-200">
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">1. 皇家同花顺</b><br/>同花 A-K-Q-J-10</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">2. 同花顺</b><br/>同花色五张顺子</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">3. 四条</b><br/>四张相同点数</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">4. 葫芦</b><br/>三条 + 一对</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">5. 同花</b><br/>五张同一花色</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">6. 顺子</b><br/>五张连续点数</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">7. 三条</b><br/>三张相同点数</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">8. 两对</b><br/>两组对子</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">9. 一对</b><br/>两张相同点数</div>
+          <div class="p-2 rounded-lg bg-white/5"><b class="text-amber-300">10. 高牌</b><br/>比单张大小</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 牌局日志抽屉 -->
+    <div id="log-drawer" class="hidden fixed inset-x-0 bottom-0 z-40 bg-slate-950/95 border-t border-white/20 rounded-t-3xl p-4 max-h-[55dvh] overflow-y-auto shadow-2xl">
+      <div class="max-w-lg mx-auto space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-emerald-200">牌局日志</h3>
+          <button id="btn-close-log" class="px-2.5 py-1 rounded-lg bg-white/10 text-xs">关闭</button>
+        </div>
+        <div id="log-list" class="space-y-1 text-xs text-slate-300 font-mono"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. 基础常量与工具函数
+     *************************************************************************/
+    const PEER_PREFIX = 'th3lan-v1-'; // 固定前缀避免 PeerJS 公共信令命名冲突
+    const INITIAL_CHIPS = 1000;
+    const SMALL_BLIND = 10;
+    const BIG_BLIND = 20;
+
+    const SUITS = ['S', 'H', 'D', 'C'];
+    const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
+    const SUIT_COLOR = { S: 'text-slate-900', H: 'text-rose-600', D: 'text-rose-600', C: 'text-slate-900' };
+    const RANK_LABEL = { 2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',11:'J',12:'Q',13:'K',14:'A' };
+    const HAND_NAMES = [
+      '高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺'
+    ];
+    const STAGE_NAMES = {
+      preflop: '翻牌前',
+      flop: '翻牌圈',
+      turn: '转牌圈',
+      river: '河牌圈',
+      showdown: '摊牌结算',
+      idle: '等待开局'
+    };
+
+    function showToast(msg) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'toast-anim px-4 py-2 rounded-full bg-slate-900/95 border border-amber-400/50 text-amber-200 text-xs font-semibold shadow-xl whitespace-nowrap';
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 2700);
+    }
+
+    function genRoomCode() {
+      // 5位易读数字码，手机键盘输入最省事
+      return String(Math.floor(10000 + Math.random() * 90000));
+    }
+
+    function createDeck() {
+      const deck = [];
+      for (const s of SUITS) {
+        for (let r = 2; r <= 14; r++) {
+          deck.push({ s, r });
+        }
+      }
+      // Fisher-Yates 洗牌
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function cardKey(c) {
+      return `${c.r}${c.s}`;
+    }
+
+    /*************************************************************************
+     * 2. 德州扑克完整 10 种牌型评估器（7选5 最佳牌型 + 踢脚牌比较）
+     *************************************************************************/
+    function evaluate5(cards) {
+      const ranks = cards.map(c => c.r).sort((a, b) => b - a);
+      const suits = cards.map(c => c.s);
+      const isFlush = suits.every(s => s === suits[0]);
+
+      // 判断顺子（含 A-2-3-4-5 轮子顺）
+      const uniqueRanks = [...new Set(ranks)];
+      let straightHigh = 0;
+      if (uniqueRanks.length === 5) {
+        if (uniqueRanks[0] - uniqueRanks[4] === 4) {
+          straightHigh = uniqueRanks[0];
+        } else if (uniqueRanks[0] === 14 && uniqueRanks[1] === 5 && uniqueRanks[2] === 4 && uniqueRanks[3] === 3 && uniqueRanks[4] === 2) {
+          straightHigh = 5;
+        }
+      }
+
+      // 统计点数频次
+      const countMap = {};
+      for (const r of ranks) countMap[r] = (countMap[r] || 0) + 1;
+      const groups = Object.entries(countMap)
+        .map(([r, cnt]) => ({ r: Number(r), cnt }))
+        .sort((a, b) => b.cnt - a.cnt || b.r - a.r);
+
+      let cat = 0;
+      let tiebreak = [];
+
+      if (isFlush && straightHigh === 14) {
+        cat = 9; tiebreak = [14]; // 皇家同花顺
+      } else if (isFlush && straightHigh > 0) {
+        cat = 8; tiebreak = [straightHigh]; // 同花顺
+      } else if (groups[0].cnt === 4) {
+        cat = 7; tiebreak = [groups[0].r, groups[1].r]; // 四条
+      } else if (groups[0].cnt === 3 && groups[1].cnt === 2) {
+        cat = 6; tiebreak = [groups[0].r, groups[1].r]; // 葫芦
+      } else if (isFlush) {
+        cat = 5; tiebreak = ranks; // 同花
+      } else if (straightHigh > 0) {
+        cat = 4; tiebreak = [straightHigh]; // 顺子
+      } else if (groups[0].cnt === 3) {
+        cat = 3; tiebreak = [groups[0].r, groups[1].r, groups[2].r]; // 三条
+      } else if (groups[0].cnt === 2 && groups[1].cnt === 2) {
+        cat = 2; tiebreak = [groups[0].r, groups[1].r, groups[2].r]; // 两对
+      } else if (groups[0].cnt === 2) {
+        cat = 1; tiebreak = [groups[0].r, groups[1].r, groups[2].r, groups[3].r]; // 一对
+      } else {
+        cat = 0; tiebreak = ranks; // 高牌
+      }
+
+      return { cat, tiebreak, name: HAND_NAMES[cat], cards };
+    }
+
+    function compareHands(a, b) {
+      if (a.cat !== b.cat) return a.cat - b.cat;
+      const len = Math.max(a.tiebreak.length, b.tiebreak.length);
+      for (let i = 0; i < len; i++) {
+        const diff = (a.tiebreak[i] || 0) - (b.tiebreak[i] || 0);
+        if (diff !== 0) return diff;
+      }
+      return 0;
+    }
+
+    function evaluateBestHand(cards) {
+      if (!cards || cards.length < 2) return null;
+      if (cards.length < 5) {
+        // 翻前仅2张底牌提示
+        if (cards.length === 2) {
+          if (cards[0].r === cards[1].r) {
+            return { cat: 1, tiebreak: [cards[0].r], name: `口袋一对 ${RANK_LABEL[cards[0].r]}`, cards };
+          }
+          const hi = Math.max(cards[0].r, cards[1].r);
+          return { cat: 0, tiebreak: [hi], name: `高牌 ${RANK_LABEL[hi]}`, cards };
+        }
+        return null;
+      }
+      let best = null;
+      const n = cards.length;
+      for (let i = 0; i < n - 4; i++) {
+        for (let j = i + 1; j < n - 3; j++) {
+          for (let k = j + 1; k < n - 2; k++) {
+            for (let l = k + 1; l < n - 1; l++) {
+              for (let m = l + 1; m < n; m++) {
+                const ev = evaluate5([cards[i], cards[j], cards[k], cards[l], cards[m]]);
+                if (!best || compareHands(ev, best) > 0) best = ev;
+              }
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    /*************************************************************************
+     * 3. 联机与全局角色状态
+     *************************************************************************/
+    let role = null; // 'host' | 'guest' | 'demo'
+    let mySeat = 0;  // 房主=0, 好友=1, AI=2
+    let peer = null;
+    let conn = null; // 房主端保存与好友的 DataConnection，好友端保存与房主的连接
+    let roomCode = '';
+    let aiStyle = 'TAG'; // 'TAG' | 'LP' | 'BAL'
+    let aiTimer = null;
+    let lastMyTurnFlag = false;
+
+    // 房主权威游戏状态
+    let game = null;
+    // 客户端接收到的受隐私隔离保护的视图状态
+    let viewState = null;
+
+    function initGameState(hostName, guestName) {
+      game = {
+        handNo: 0,
+        stage: 'idle',
+        dealer: 2, // 首次开局前会先 +1 轮转到 0
+        currentTurn: -1,
+        communityCards: [],
+        deck: [],
+        pot: 0,
+        currentBet: 0,
+        minRaise: BIG_BLIND,
+        actedInRound: [false, false, false],
+        logs: [],
+        banner: '准备开始...',
+        winningCardKeys: [],
+        players: [
+          { seat: 0, name: hostName || '房主', isAI: false, chips: INITIAL_CHIPS, bet: 0, totalBet: 0, folded: false, allIn: false, actionText: '等待', holeCards: [], handRank: '' },
+          { seat: 1, name: guestName || '好友', isAI: false, chips: INITIAL_CHIPS, bet: 0, totalBet: 0, folded: false, allIn: false, actionText: '等待', holeCards: [], handRank: '' },
+          { seat: 2, name: `AI(${aiStyle})`, isAI: true, chips: INITIAL_CHIPS, bet: 0, totalBet: 0, folded: false, allIn: false, actionText: '等待', holeCards: [], handRank: '' }
+        ]
+      };
+    }
+
+    function addLog(text) {
+      if (!game) return;
+      game.logs.unshift(`[第${game.handNo}局] ${text}`);
+      if (game.logs.length > 40) game.logs.pop();
+    }
+
+    /*************************************************************************
+     * 4. 房主权威德州扑克状态机（盲注、回合、边池结算、AI 决策）
+     *************************************************************************/
+    function startNewHand() {
+      if (!game) return;
+      if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+
+      const activeSeats = game.players.filter(p => p.chips > 0);
+      if (activeSeats.length < 2) {
+        game.banner = '有人筹码归零，请点击【重置筹码再战】';
+        broadcastState();
+        return;
+      }
+
+      game.handNo += 1;
+      game.deck = createDeck();
+      game.communityCards = [];
+      game.pot = 0;
+      game.currentBet = 0;
+      game.minRaise = BIG_BLIND;
+      game.winningCardKeys = [];
+      game.stage = 'preflop';
+      game.actedInRound = [false, false, false];
+      game.players[2].name = `AI(${aiStyle})`;
+
+      for (const p of game.players) {
+        p.bet = 0;
+        p.totalBet = 0;
+        p.folded = p.chips <= 0;
+        p.allIn = false;
+        p.actionText = p.chips <= 0 ? '已出局' : '等待';
+        p.holeCards = [];
+        p.handRank = '';
+      }
+
+      // 轮转庄家 BTN（跳过筹码为0的）
+      do {
+        game.dealer = (game.dealer + 1) % 3;
+      } while (game.players[game.dealer].chips <= 0);
+
+      // 找小盲与大盲
+      const nextAlive = (from) => {
+        let s = (from + 1) % 3;
+        while (game.players[s].chips <= 0) s = (s + 1) % 3;
+        return s;
+      };
+
+      let sbSeat, bbSeat, firstActor;
+      if (activeSeats.length === 2) {
+        // 单挑规则：庄家是小盲，先行动
+        sbSeat = game.dealer;
+        bbSeat = nextAlive(sbSeat);
+        firstActor = sbSeat;
+      } else {
+        sbSeat = nextAlive(game.dealer);
+        bbSeat = nextAlive(sbSeat);
+        firstActor = nextAlive(bbSeat);
+      }
+
+      // 发底牌
+      for (let i = 0; i < 2; i++) {
+        for (const p of game.players) {
+          if (!p.folded) p.holeCards.push(game.deck.pop());
+        }
+      }
+
+      // 下盲注
+      postBlind(sbSeat, SMALL_BLIND, '小盲');
+      postBlind(bbSeat, BIG_BLIND, '大盲');
+      game.currentBet = BIG_BLIND;
+
+      addLog(`开局！庄家: ${game.players[game.dealer].name}，小盲 ${SMALL_BLIND}，大盲 ${BIG_BLIND}`);
+      game.currentTurn = firstActor;
+      game.banner = `轮到 ${game.players[firstActor].name} 行动`;
+
+      broadcastState();
+      maybeTriggerAI();
+    }
+
+    function postBlind(seat, amount, label) {
+      const p = game.players[seat];
+      const actual = Math.min(p.chips, amount);
+      p.chips -= actual;
+      p.bet += actual;
+      p.totalBet += actual;
+      game.pot += actual;
+      if (p.chips === 0) p.allIn = true;
+      p.actionText = `${label} ${actual}`;
+    }
+
+    function canCheck(seat) {
+      return game.players[seat].bet === game.currentBet;
+    }
+
+    function applyAction(seat, action, amount = 0) {
+      if (!game || game.stage === 'showdown' || game.stage === 'idle') return;
+      if (seat !== game.currentTurn) return;
+      const p = game.players[seat];
+      if (p.folded || p.allIn) return;
+
+      const toCall = game.currentBet - p.bet;
+
+      if (action === 'fold') {
+        p.folded = true;
+        p.actionText = '已弃牌';
+        addLog(`${p.name} 弃牌`);
+      } else if (action === 'check') {
+        if (toCall > 0) return; // 非法过牌拦截
+        p.actionText = '过牌';
+        addLog(`${p.name} 过牌`);
+      } else if (action === 'call') {
+        const pay = Math.min(p.chips, toCall);
+        p.chips -= pay;
+        p.bet += pay;
+        p.totalBet += pay;
+        game.pot += pay;
+        if (p.chips === 0) {
+          p.allIn = true;
+          p.actionText = `All-in ${p.bet}`;
+          addLog(`${p.name} 跟注 All-in (${pay})`);
+        } else {
+          p.actionText = `跟注 ${pay}`;
+          addLog(`${p.name} 跟注 ${pay}`);
+        }
+      } else if (action === 'raise') {
+        const targetTotalBet = Math.min(p.bet + p.chips, Math.max(game.currentBet + game.minRaise, Math.floor(amount)));
+        const pay = targetTotalBet - p.bet;
+        if (pay <= 0) return;
+        const raiseDiff = targetTotalBet - game.currentBet;
+        if (raiseDiff > 0) game.minRaise = Math.max(game.minRaise, raiseDiff);
+        p.chips -= pay;
+        p.bet = targetTotalBet;
+        p.totalBet += pay;
+        game.pot += pay;
+        if (targetTotalBet > game.currentBet) {
+          game.currentBet = targetTotalBet;
+          // 加注后，其他未弃牌未All-in玩家需要重新表态
+          game.actedInRound = game.players.map(pl => pl.seat === seat || pl.folded || pl.allIn);
+        }
+        if (p.chips === 0) {
+          p.allIn = true;
+          p.actionText = `All-in ${p.bet}`;
+          addLog(`${p.name} 全下 All-in 至 ${p.bet}`);
+        } else {
+          p.actionText = `加注至 ${p.bet}`;
+          addLog(`${p.name} 加注至 ${p.bet}`);
+        }
+      }
+
+      game.actedInRound[seat] = true;
+      advanceTurnOrStage();
+    }
+
+    function advanceTurnOrStage() {
+      const notFolded = game.players.filter(p => !p.folded);
+      // 只剩一人未弃牌，直接收池
+      if (notFolded.length === 1) {
+        const winner = notFolded[0];
+        winner.chips += game.pot;
+        game.stage = 'showdown';
+        game.currentTurn = -1;
+        game.banner = `${winner.name} 赢得底池 ${game.pot}（其余弃牌）`;
+        addLog(`🏆 ${winner.name} 赢得底池 ${game.pot}`);
+        broadcastState();
+        return;
+      }
+
+      const canActPlayers = notFolded.filter(p => !p.allIn);
+      const allActed = canActPlayers.every(p => game.actedInRound[p.seat] && p.bet === game.currentBet);
+
+      if (allActed || canActPlayers.length === 0) {
+        // 进入下一阶段
+        goNextStage(canActPlayers.length === 0);
+        return;
+      }
+
+      // 寻找下一位可行动玩家
+      let next = (game.currentTurn + 1) % 3;
+      for (let i = 0; i < 3; i++) {
+        const pl = game.players[next];
+        if (!pl.folded && !pl.allIn) {
+          game.currentTurn = next;
+          game.banner = `轮到 ${pl.name} 行动`;
+          broadcastState();
+          maybeTriggerAI();
+          return;
+        }
+        next = (next + 1) % 3;
+      }
+      goNextStage(true);
+    }
+
+    function goNextStage(runOutAllIn = false) {
+      // 重置本轮下注
+      for (const p of game.players) {
+        p.bet = 0;
+        if (!p.folded && !p.allIn) p.actionText = '等待';
+      }
+      game.currentBet = 0;
+      game.minRaise = BIG_BLIND;
+      game.actedInRound = [false, false, false];
+
+      if (game.stage === 'preflop') {
+        game.stage = 'flop';
+        game.communityCards.push(game.deck.pop(), game.deck.pop(), game.deck.pop());
+        addLog('发出翻牌（Flop）');
+      } else if (game.stage === 'flop') {
+        game.stage = 'turn';
+        game.communityCards.push(game.deck.pop());
+        addLog('发出转牌（Turn）');
+      } else if (game.stage === 'turn') {
+        game.stage = 'river';
+        game.communityCards.push(game.deck.pop());
+        addLog('发出河牌（River）');
+      } else if (game.stage === 'river') {
+        settleShowdown();
+        return;
+      }
+
+      if (runOutAllIn) {
+        game.currentTurn = -1;
+        game.banner = '全下比牌中...';
+        broadcastState();
+        aiTimer = setTimeout(() => goNextStage(true), 800);
+        return;
+      }
+
+      // 翻牌后由庄家左手边第一个未弃牌未All-in玩家先行动
+      let next = (game.dealer + 1) % 3;
+      for (let i = 0; i < 3; i++) {
+        const pl = game.players[next];
+        if (!pl.folded && !pl.allIn) {
+          game.currentTurn = next;
+          game.banner = `${STAGE_NAMES[game.stage]} · 轮到 ${pl.name}`;
+          broadcastState();
+          maybeTriggerAI();
+          return;
+        }
+        next = (next + 1) % 3;
+      }
+      goNextStage(true);
+    }
+
+    // 边池与主池精确结算
+    function settleShowdown() {
+      game.stage = 'showdown';
+      game.currentTurn = -1;
+      game.winningCardKeys = [];
+
+      const evalMap = {};
+      for (const p of game.players) {
+        if (!p.folded) {
+          const ev = evaluateBestHand([...p.holeCards, ...game.communityCards]);
+          evalMap[p.seat] = ev;
+          p.handRank = ev.name;
+        }
+      }
+
+      // 按 totalBet 切分边池
+      const levels = [...new Set(game.players.map(p => p.totalBet).filter(b => b > 0))].sort((a, b) => a - b);
+      let prevLevel = 0;
+      const winSummary = [];
+
+      for (const lvl of levels) {
+        const slice = lvl - prevLevel;
+        const contributors = game.players.filter(p => p.totalBet >= lvl);
+        const potSlice = slice * contributors.length;
+        const eligible = contributors.filter(p => !p.folded);
+
+        if (eligible.length === 0) {
+          prevLevel = lvl;
+          continue;
+        }
+
+        // 找出该边池最强牌型
+        let bestEv = null;
+        let winners = [];
+        for (const p of eligible) {
+          const ev = evalMap[p.seat];
+          if (!bestEv || compareHands(ev, bestEv) > 0) {
+            bestEv = ev;
+            winners = [p];
+          } else if (compareHands(ev, bestEv) === 0) {
+            winners.push(p);
+          }
+        }
+
+        const share = Math.floor(potSlice / winners.length);
+        let rem = potSlice - share * winners.length;
+        for (const w of winners) {
+          const gain = share + (rem > 0 ? 1 : 0);
+          if (rem > 0) rem--;
+          w.chips += gain;
+          winSummary.push(`${w.name}+${gain}`);
+          // 记录赢家最佳5张牌用于高亮
+          for (const c of evalMap[w.seat].cards) {
+            game.winningCardKeys.push(cardKey(c));
+          }
+        }
+        prevLevel = lvl;
+      }
+
+      game.winningCardKeys = [...new Set(game.winningCardKeys)];
+      const msg = `摊牌：${winSummary.join('，')}`;
+      game.banner = msg;
+      addLog(`🏆 ${msg}`);
+      broadcastState();
+    }
+
+    // AI 决策引擎（TAG / LP / BAL）
+    function maybeTriggerAI() {
+      if (!game || game.stage === 'showdown' || game.stage === 'idle') return;
+      if (game.currentTurn !== 2) return;
+      const ai = game.players[2];
+      if (ai.folded || ai.allIn) return;
+
+      ai.actionText = '思考中...';
+      broadcastState();
+
+      aiTimer = setTimeout(() => {
+        if (!game || game.currentTurn !== 2) return;
+        const toCall = game.currentBet - ai.bet;
+        const strength = estimateAIStrength(ai.holeCards, game.communityCards);
+        const rnd = Math.random();
+
+        // 根据风格调整松紧度
+        const foldLine = aiStyle === 'TAG' ? 0.42 : aiStyle === 'LP' ? 0.22 : 0.32;
+        const raiseLine = aiStyle === 'TAG' ? 0.72 : aiStyle === 'LP' ? 0.85 : 0.76;
+
+        if (toCall === 0) {
+          if (strength > raiseLine || (aiStyle === 'TAG' && rnd < 0.16)) {
+            const target = game.currentBet + Math.max(BIG_BLIND, Math.floor(game.pot * 0.5));
+            applyAction(2, 'raise', target);
+          } else {
+            applyAction(2, 'check');
+          }
+        } else {
+          const potOdds = toCall / Math.max(1, game.pot + toCall);
+          if (strength < foldLine && potOdds > 0.2 && rnd > (aiStyle === 'LP' ? 0.45 : 0.12)) {
+            applyAction(2, 'fold');
+          } else if (strength > raiseLine && ai.chips > toCall + BIG_BLIND) {
+            const target = game.currentBet + Math.max(game.minRaise, Math.floor(game.pot * 0.6));
+            applyAction(2, 'raise', target);
+          } else {
+            applyAction(2, 'call');
+          }
+        }
+      }, 900);
+    }
+
+    function estimateAIStrength(hole, comm) {
+      if (!comm || comm.length === 0) {
+        const [a, b] = [hole[0].r, hole[1].r].sort((x, y) => y - x);
+        const suited = hole[0].s === hole[1].s ? 0.08 : 0;
+        const pair = a === b ? 0.32 : 0;
+        const connected = (a - b === 1) ? 0.05 : 0;
+        return Math.min(1, ((a + b) / 28) * 0.55 + pair + suited + connected);
+      }
+      const ev = evaluateBestHand([...hole, ...comm]);
+      return Math.min(1, (ev.cat + 1) / 10 + (ev.tiebreak[0] || 0) / 100);
+    }
+
+    /*************************************************************************
+     * 5. 严格的不同屏隐私隔离：只向好友发送他自己的底牌
+     *************************************************************************/
+    function buildViewForSeat(targetSeat) {
+      const isShowdown = game.stage === 'showdown';
+      return {
+        handNo: game.handNo,
+        stage: game.stage,
+        dealer: game.dealer,
+        currentTurn: game.currentTurn,
+        communityCards: game.communityCards,
+        pot: game.pot,
+        currentBet: game.currentBet,
+        minRaise: game.minRaise,
+        banner: game.banner,
+        logs: game.logs.slice(0, 25),
+        winningCardKeys: isShowdown ? game.winningCardKeys : [],
+        mySeat: targetSeat,
+        players: game.players.map(p => ({
+          seat: p.seat,
+          name: p.name,
+          isAI: p.isAI,
+          chips: p.chips,
+          bet: p.bet,
+          folded: p.folded,
+          allIn: p.allIn,
+          actionText: p.actionText,
+          handRank: isShowdown ? p.handRank : (p.seat === targetSeat ? (evaluateBestHand([...p.holeCards, ...game.communityCards])?.name || '') : ''),
+          // 隐私核心：仅本人或摊牌时可见真实底牌
+          holeCards: (p.seat === targetSeat || (isShowdown && !p.folded)) ? p.holeCards : []
+        })),
+        canResetChips: game.players.some(p => p.chips <= 0)
+      };
+    }
+
+    function broadcastState() {
+      // 房主自身视图
+      viewState = buildViewForSeat(0);
+      renderGame();
+
+      // 发送给好友的视图（严格剥离房主与 AI 未摊牌底牌）
+      if (role === 'host' && conn && conn.open) {
+        try {
+          conn.send({ type: 'state', payload: buildViewForSeat(1) });
+        } catch (e) {
+          console.warn('发送状态失败', e);
+        }
+      }
+    }
+
+    /*************************************************************************
+     * 6. PeerJS 联机控制（创建房间 / 加入房间 / 断线提示 / 重连）
+     *************************************************************************/
+    function setNetStatus(connected, text) {
+      const dot = document.getElementById('net-status-dot');
+      const label = document.getElementById('net-status-label');
+      const recBtn = document.getElementById('btn-reconnect');
+      if (connected) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        label.textContent = text || '已连接';
+        recBtn.classList.add('hidden');
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
+        label.textContent = text || '连接断开';
+        recBtn.classList.remove('hidden');
+      }
+    }
+
+    function createHostRoom() {
+      role = 'host';
+      mySeat = 0;
+      roomCode = genRoomCode();
+      document.getElementById('lobby-main-actions').classList.add('hidden');
+      document.getElementById('lobby-host-panel').classList.remove('hidden');
+      document.getElementById('host-room-code').textContent = roomCode;
+      document.getElementById('game-room-badge').textContent = `房间 ${roomCode}`;
+
+      if (peer) peer.destroy();
+      peer = new Peer(PEER_PREFIX + roomCode);
+
+      peer.on('open', () => {
+        showToast(`房间 ${roomCode} 已创建，发给好友即可`);
+      });
+
+      peer.on('connection', (c) => {
+        conn = c;
+        conn.on('open', () => {
+          document.getElementById('host-conn-dot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+          document.getElementById('host-conn-text').textContent = '好友已连接！';
+          const btnStart = document.getElementById('btn-start-game');
+          btnStart.disabled = false;
+          btnStart.textContent = '开始游戏';
+          setNetStatus(true, '好友已连接');
+          showToast('好友已进入房间');
+        });
+
+        conn.on('data', (data) => {
+          if (!data) return;
+          if (data.type === 'hello') {
+            if (!game) {
+              const hostName = document.getElementById('input-nickname').value.trim() || '房主';
+              initGameState(hostName, data.name || '好友');
+            } else {
+              game.players[1].name = data.name || '好友';
+              broadcastState();
+            }
+          } else if (data.type === 'action') {
+            applyAction(1, data.action, data.amount);
+          }
+        });
+
+        conn.on('close', () => {
+          setNetStatus(false, '好友已断开');
+          showToast('好友连接已断开');
+        });
+      });
+
+      peer.on('error', (err) => {
+        showToast('联机出错：' + (err.type || '请重试'));
+      });
+    }
+
+    function joinGuestRoom() {
+      const code = document.getElementById('input-room-code').value.trim().toUpperCase();
+      if (code.length < 4) {
+        showToast('请输入有效的房间号');
+        return;
+      }
+      role = 'guest';
+      mySeat = 1;
+      roomCode = code;
+      document.getElementById('lobby-join-panel').classList.add('hidden');
+      document.getElementById('lobby-guest-waiting').classList.remove('hidden');
+      document.getElementById('game-room-badge').textContent = `房间 ${roomCode}`;
+
+      if (peer) peer.destroy();
+      peer = new Peer();
+
+      peer.on('open', () => {
+        conn = peer.connect(PEER_PREFIX + roomCode, { reliable: true });
+        conn.on('open', () => {
+          document.getElementById('guest-conn-text').textContent = '已连接房主！等待开局...';
+          setNetStatus(true, '已连上房主');
+          const myName = document.getElementById('input-nickname').value.trim() || '好友';
+          conn.send({ type: 'hello', name: myName });
+        });
+        conn.on('data', (data) => {
+          if (data && data.type === 'state') {
+            viewState = data.payload;
+            // 收到第一帧牌局状态时切入游戏界面
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            renderGame();
+          }
+        });
+        conn.on('close', () => {
+          setNetStatus(false, '与房主断开');
+          showToast('与房主连接已断开');
+        });
+      });
+
+      peer.on('error', () => {
+        showToast('找不到房间或网络波动，请核对房间号');
+        document.getElementById('guest-conn-text').textContent = '连接失败，请返回重试';
+      });
+    }
+
+    /*************************************************************************
+     * 7. UI 渲染逻辑
+     *************************************************************************/
+    function renderCardHTML(card, size = 'md', highlight = false) {
+      const szClass =
+        size === 'lg' ? 'w-14 h-20 text-lg' :
+        size === 'sm' ? 'w-8 h-11 text-[11px]' :
+        'w-12 h-[68px] text-sm';
+
+      if (!card) {
+        return `<div class="${szClass} card-back shrink-0"></div>`;
+      }
+      const color = SUIT_COLOR[card.s];
+      const sym = SUIT_SYMBOL[card.s];
+      const rk = RANK_LABEL[card.r];
+      return `
+        <div class="${szClass} playing-card ${highlight ? 'highlight' : ''} ${color} flex flex-col justify-between p-1 shrink-0 font-bold leading-none">
+          <div class="text-left">${rk}</div>
+          <div class="text-center ${size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-sm' : 'text-lg'}">${sym}</div>
+          <div class="text-right rotate-180 text-[10px]">${rk}</div>
+        </div>`;
+    }
+
+    function renderGame() {
+      if (!viewState) return;
+      const st = viewState;
+      const isMyTurn = st.currentTurn === st.mySeat && st.stage !== 'showdown' && st.stage !== 'idle';
+
+      // 轮到自己时轻微震动提示
+      if (isMyTurn && !lastMyTurnFlag && navigator.vibrate) {
+        try { navigator.vibrate(80); } catch (e) {}
+      }
+      lastMyTurnFlag = isMyTurn;
+
+      document.getElementById('stage-badge').textContent = STAGE_NAMES[st.stage] || st.stage;
+      document.getElementById('pot-amount').textContent = st.pot;
+      document.getElementById('table-status-banner').textContent = st.banner;
+
+      // 公共牌
+      const commEl = document.getElementById('community-cards');
+      commEl.innerHTML = st.communityCards.map(c =>
+        renderCardHTML(c, 'md', st.winningCardKeys.includes(cardKey(c)))
+      ).join('');
+
+      // 渲染两个对手席位
+      const oppSeats = st.players.filter(p => p.seat !== st.mySeat);
+      oppSeats.forEach((p, idx) => {
+        const el = document.getElementById(`seat-opp-${idx}`);
+        el.querySelector('.seat-name').textContent = p.name;
+        el.querySelector('.seat-chips').textContent = p.chips;
+        el.querySelector('.seat-bet').textContent = p.bet;
+        el.querySelector('.seat-action-tag').textContent = p.actionText;
+        el.querySelector('.seat-role-badge').classList.toggle('hidden', st.dealer !== p.seat);
+        el.classList.toggle('active-turn-ring', st.currentTurn === p.seat && st.stage !== 'showdown');
+        el.classList.toggle('opacity-55', p.folded);
+
+        const rankEl = el.querySelector('.seat-hand-rank');
+        if (st.stage === 'showdown' && p.handRank) {
+          rankEl.textContent = p.handRank;
+          rankEl.classList.remove('hidden');
+        } else {
+          rankEl.classList.add('hidden');
+        }
+
+        const cardsBox = el.querySelector('.seat-cards');
+        if (p.folded) {
+          cardsBox.innerHTML = '';
+        } else if (p.holeCards && p.holeCards.length === 2) {
+          cardsBox.innerHTML = p.holeCards.map(c =>
+            renderCardHTML(c, 'sm', st.winningCardKeys.includes(cardKey(c)))
+          ).join('');
+        } else {
+          cardsBox.innerHTML = renderCardHTML(null, 'sm') + renderCardHTML(null, 'sm');
+        }
+      });
+
+      // 渲染自己席位
+      const me = st.players.find(p => p.seat === st.mySeat);
+      const seatMeEl = document.getElementById('seat-me');
+      seatMeEl.classList.toggle('active-turn-ring', isMyTurn);
+      seatMeEl.classList.toggle('opacity-60', me.folded);
+      document.getElementById('my-name').textContent = me.name;
+      document.getElementById('my-chips').textContent = me.chips;
+      document.getElementById('my-bet').textContent = me.bet;
+      document.getElementById('my-role-badge').classList.toggle('hidden', st.dealer !== me.seat);
+      document.getElementById('my-hand-rank').textContent = me.handRank || '';
+      document.getElementById('drawer-current-rank').textContent = me.handRank || '等待发牌';
+      document.getElementById('my-cards').innerHTML = (me.holeCards || []).map(c =>
+        renderCardHTML(c, 'lg', st.winningCardKeys.includes(cardKey(c)))
+      ).join('');
+
+      // 底部操作按钮
+      const toCall = st.currentBet - me.bet;
+      const btnFold = document.getElementById('btn-fold');
+      const btnCall = document.getElementById('btn-call-check');
+      const btnRaise = document.getElementById('btn-raise');
+      const slider = document.getElementById('raise-slider');
+      const valDisplay = document.getElementById('raise-value-display');
+
+      btnFold.disabled = !isMyTurn;
+      btnCall.disabled = !isMyTurn;
+      btnCall.textContent = toCall > 0 ? `跟注 ${Math.min(toCall, me.chips)}` : '过牌';
+
+      const minRaiseTo = Math.min(me.bet + me.chips, st.currentBet + st.minRaise);
+      const maxRaiseTo = me.bet + me.chips;
+      const canRaise = isMyTurn && maxRaiseTo > st.currentBet;
+      btnRaise.disabled = !canRaise;
+      slider.disabled = !canRaise;
+
+      slider.min = minRaiseTo;
+      slider.max = maxRaiseTo;
+      if (Number(slider.value) < minRaiseTo || Number(slider.value) > maxRaiseTo) {
+        slider.value = minRaiseTo;
+      }
+      valDisplay.textContent = slider.value;
+
+      // 结算控制按钮（仅房主或单机演示显示）
+      const roundOverBox = document.getElementById('round-over-controls');
+      const btnReset = document.getElementById('btn-reset-chips');
+      if (st.stage === 'showdown' && (role === 'host' || role === 'demo')) {
+        roundOverBox.classList.remove('hidden');
+        btnReset.classList.toggle('hidden', !st.canResetChips);
+      } else {
+        roundOverBox.classList.add('hidden');
+      }
+
+      // 日志更新
+      document.getElementById('log-list').innerHTML = (st.logs || []).map(l => `<div class="border-b border-white/5 pb-1">${l}</div>`).join('');
+    }
+
+    /*************************************************************************
+     * 8. 事件绑定
+     *************************************************************************/
+    function sendMyAction(action, amount = 0) {
+      if (!viewState) return;
+      if (role === 'host' || role === 'demo') {
+        applyAction(0, action, amount);
+      } else if (role === 'guest' && conn && conn.open) {
+        conn.send({ type: 'action', action, amount });
+      }
+    }
+
+    document.getElementById('btn-create-room').addEventListener('click', createHostRoom);
+    document.getElementById('btn-show-join').addEventListener('click', () => {
+      document.getElementById('lobby-main-actions').classList.add('hidden');
+      document.getElementById('lobby-join-panel').classList.remove('hidden');
+    });
+    document.getElementById('btn-join-back').addEventListener('click', () => {
+      document.getElementById('lobby-join-panel').classList.add('hidden');
+      document.getElementById('lobby-main-actions').classList.remove('hidden');
+    });
+    document.getElementById('btn-join-confirm').addEventListener('click', joinGuestRoom);
+
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      const text = roomCode;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast(`已复制房间号：${text}`);
+    });
+
+    // AI 风格选择
+    document.querySelectorAll('.ai-style-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        aiStyle = btn.dataset.aiStyle;
+        document.querySelectorAll('.ai-style-btn').forEach(b => {
+          b.className = 'ai-style-btn py-2 px-1 rounded-xl border border-white/15 bg-black/30 text-emerald-100/80 text-xs font-semibold';
+        });
+        btn.className = 'ai-style-btn py-2 px-1 rounded-xl border border-amber-400 bg-amber-500/20 text-amber-200 text-xs font-semibold';
+      });
+    });
+
+    // 房主开始游戏
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      if (!game) {
+        const hostName = document.getElementById('input-nickname').value.trim() || '房主';
+        initGameState(hostName, '好友');
+      }
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.remove('hidden');
+      startNewHand();
+    });
+
+    // 单机演示模式
+    document.getElementById('btn-demo-mode').addEventListener('click', () => {
+      role = 'demo';
+      mySeat = 0;
+      const myName = document.getElementById('input-nickname').value.trim() || '我';
+      initGameState(myName, '好友(演示)');
+      setNetStatus(true, '单机演示');
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.remove('hidden');
+      startNewHand();
+    });
+
+    // 行动按钮
+    document.getElementById('btn-fold').addEventListener('click', () => sendMyAction('fold'));
+    document.getElementById('btn-call-check').addEventListener('click', () => {
+      if (!viewState) return;
+      const me = viewState.players.find(p => p.seat === viewState.mySeat);
+      const toCall = viewState.currentBet - me.bet;
+      sendMyAction(toCall > 0 ? 'call' : 'check');
+    });
+    document.getElementById('btn-raise').addEventListener('click', () => {
+      const val = Number(document.getElementById('raise-slider').value);
+      sendMyAction('raise', val);
+    });
+
+    // 滑块与快捷筹码按钮
+    const sliderEl = document.getElementById('raise-slider');
+    sliderEl.addEventListener('input', () => {
+      document.getElementById('raise-value-display').textContent = sliderEl.value;
+    });
+    document.getElementById('btn-preset-half').addEventListener('click', () => {
+      if (!viewState) return;
+      const target = Math.min(Number(sliderEl.max), Math.max(Number(sliderEl.min), viewState.currentBet + Math.floor(viewState.pot * 0.5)));
+      sliderEl.value = target;
+      document.getElementById('raise-value-display').textContent = target;
+    });
+    document.getElementById('btn-preset-pot').addEventListener('click', () => {
+      if (!viewState) return;
+      const target = Math.min(Number(sliderEl.max), Math.max(Number(sliderEl.min), viewState.currentBet + viewState.pot));
+      sliderEl.value = target;
+      document.getElementById('raise-value-display').textContent = target;
+    });
+    document.getElementById('btn-preset-allin').addEventListener('click', () => {
+      sliderEl.value = sliderEl.max;
+      document.getElementById('raise-value-display').textContent = sliderEl.max;
+    });
+
+    // 下一局 / 重置筹码
+    document.getElementById('btn-next-hand').addEventListener('click', startNewHand);
+    document.getElementById('btn-reset-chips').addEventListener('click', () => {
+      if (!game) return;
+      game.players.forEach(p => { p.chips = INITIAL_CHIPS; });
+      addLog('房主重置了所有玩家筹码至 ' + INITIAL_CHIPS);
+      startNewHand();
+    });
+
+    // 抽屉开关
+    document.getElementById('btn-toggle-hand-guide').addEventListener('click', () => {
+      document.getElementById('hand-guide-drawer').classList.toggle('hidden');
+      document.getElementById('log-drawer').classList.add('hidden');
+    });
+    document.getElementById('btn-close-hand-guide').addEventListener('click', () => {
+      document.getElementById('hand-guide-drawer').classList.add('hidden');
+    });
+    document.getElementById('btn-toggle-log').addEventListener('click', () => {
+      document.getElementById('log-drawer').classList.toggle('hidden');
+      document.getElementById('hand-guide-drawer').classList.add('hidden');
+    });
+    document.getElementById('btn-close-log').addEventListener('click', () => {
+      document.getElementById('log-drawer').classList.add('hidden');
+    });
+
+    // 断线重连
+    document.getElementById('btn-reconnect').addEventListener('click', () => {
+      if (role === 'guest') joinGuestRoom();
+      else showToast('请让好友重新输入房间号加入');
+    });
+  </script>
+</body>
+</html>
